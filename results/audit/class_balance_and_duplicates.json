@@ -1,0 +1,10 @@
+{
+  "total_rows": 235795,
+  "phishing_count": 100945,
+  "phishing_share": 0.42810492164804176,
+  "legitimate_count": 134850,
+  "legitimate_share": 0.5718950783519583,
+  "exact_duplicate_rows": 0,
+  "duplicate_urls_raw": 425,
+  "duplicate_urls_normalized": 1590
+}
