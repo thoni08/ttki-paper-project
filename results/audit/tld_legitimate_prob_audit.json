@@ -1,0 +1,5 @@
+{
+  "exact_one_value_per_tld": true,
+  "num_unique_tlds": 695,
+  "correlation_prob_vs_empirical_legit_rate": 0.036886063366799324
+}
