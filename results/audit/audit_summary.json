@@ -1,0 +1,100 @@
+{
+  "dataset_shape": [
+    235795,
+    57
+  ],
+  "class_balance_and_duplicates": {
+    "total_rows": 235795,
+    "phishing_count": 100945,
+    "phishing_share": 0.42810492164804176,
+    "legitimate_count": 134850,
+    "legitimate_share": 0.5718950783519583,
+    "exact_duplicate_rows": 0,
+    "duplicate_urls_raw": 425,
+    "duplicate_urls_normalized": 1590
+  },
+  "group_distributions": {
+    "Domain": {
+      "group_column": "Domain",
+      "unique_groups": 220086,
+      "median_rows_per_group": 1.0,
+      "max_rows_per_group": 1197,
+      "singleton_groups_count": 214560,
+      "singleton_groups_share": 0.9748916332706306
+    },
+    "RegDomain": {
+      "group_column": "RegDomain",
+      "unique_groups": 175509,
+      "median_rows_per_group": 1.0,
+      "max_rows_per_group": 5754,
+      "singleton_groups_count": 169496,
+      "singleton_groups_share": 0.9657396486789851
+    }
+  },
+  "mixed_reg_domains": {
+    "total_reg_domains": 175509,
+    "mixed_reg_domains_count": 120,
+    "mixed_reg_domains_share": 0.0006837256209083295
+  },
+  "tld_legitimate_prob_audit": {
+    "exact_one_value_per_tld": true,
+    "num_unique_tlds": 695,
+    "correlation_prob_vs_empirical_legit_rate": 0.036886063366799324
+  },
+  "url_similarity_summary": {
+    "count": {
+      "Legitimate (y=0)": 134850.0,
+      "Phishing (y=1)": 100945.0
+    },
+    "mean": {
+      "Legitimate (y=0)": 100.0,
+      "Phishing (y=1)": 49.61697250897354
+    },
+    "std": {
+      "Legitimate (y=0)": 0.0,
+      "Phishing (y=1)": 22.57208178127457
+    },
+    "min": {
+      "Legitimate (y=0)": 100.0,
+      "Phishing (y=1)": 0.155574352
+    },
+    "25%": {
+      "Legitimate (y=0)": 100.0,
+      "Phishing (y=1)": 32.12061295
+    },
+    "50%": {
+      "Legitimate (y=0)": 100.0,
+      "Phishing (y=1)": 51.41933166
+    },
+    "75%": {
+      "Legitimate (y=0)": 100.0,
+      "Phishing (y=1)": 67.25146199
+    },
+    "max": {
+      "Legitimate (y=0)": 100.0,
+      "Phishing (y=1)": 100.0
+    }
+  },
+  "is_https_crosstab": {
+    "Legitimate (y=0)": {
+      "0": 0.0,
+      "1": 1.0
+    },
+    "Phishing (y=1)": {
+      "0": 0.5077616523849621,
+      "1": 0.4922383476150379
+    }
+  },
+  "url_length_check": {
+    "total_rows": 235795,
+    "matching_rows": 48644,
+    "share_matching": 0.20629784346572233,
+    "non_matching_rows": 187151
+  },
+  "feature_counts": {
+    "LEX": 18,
+    "DERIVED": 4,
+    "PAGE": 28,
+    "ALL": 50
+  }
+}
