@@ -1,0 +1,118 @@
+{
+  "python_version": "3.14.6",
+  "numpy_version": "2.4.6",
+  "pandas_version": "3.0.3",
+  "scikit_learn_version": "1.9.0",
+  "tldextract_version": "5.4.0",
+  "git_hash": "uncommitted",
+  "timestamp_utc": "2026-11-19T03:03:15.215525+00:00",
+  "run_mode": "full",
+  "expected_full_rows": 235795,
+  "enable_hgb": false,
+  "timing_seeds": [
+    11,
+    22,
+    33
+  ],
+  "pm_target_phishing_share": 0.3,
+  "pm_repeats": 20,
+  "platform": "Linux-7.1.5-arch1-2-x86_64-with-glibc2.44",
+  "cpu_platform": "Intel(R) Core(TM) i7-8650U CPU @ 1.90GHz | x86_64 | Linux-7.1.5-arch1-2-x86_64-with-glibc2.44",
+  "experiments": [
+    "ABL_lex_noHTTPS",
+    "ABL_ladder_lex_derived",
+    "ABL_ladder_lex_page",
+    "ABL_all_noUSI",
+    "ABL_all_noTLDprob",
+    "ABL_only_USI",
+    "ABL_only_TLDprob",
+    "ABL_only_HTTPS"
+  ],
+  "models": [
+    "lr",
+    "rf"
+  ],
+  "seeds": [
+    11,
+    22,
+    33,
+    44,
+    55
+  ],
+  "invocations": [
+    {
+      "timestamp_utc": "2026-11-18T10:13:56.433917+00:00",
+      "run_mode": "full",
+      "git_hash": "uncommitted",
+      "experiments": [
+        "ABL_lex_noHTTPS",
+        "ABL_ladder_lex_derived",
+        "ABL_ladder_lex_page",
+        "ABL_all_noUSI",
+        "ABL_all_noTLDprob",
+        "ABL_only_USI",
+        "ABL_only_TLDprob",
+        "ABL_only_HTTPS"
+      ],
+      "models": [
+        "lr",
+        "rf"
+      ],
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "timing_seeds": [
+        11,
+        22,
+        33
+      ],
+      "enable_hgb": false,
+      "python_version": "3.14.6",
+      "numpy_version": "2.4.6",
+      "pandas_version": "3.0.3",
+      "scikit_learn_version": "1.9.0",
+      "tldextract_version": "5.4.0"
+    },
+    {
+      "timestamp_utc": "2026-11-19T03:03:15.215525+00:00",
+      "run_mode": "full",
+      "git_hash": "uncommitted",
+      "experiments": [
+        "ABL_lex_noHTTPS",
+        "ABL_ladder_lex_derived",
+        "ABL_ladder_lex_page",
+        "ABL_all_noUSI",
+        "ABL_all_noTLDprob",
+        "ABL_only_USI",
+        "ABL_only_TLDprob",
+        "ABL_only_HTTPS"
+      ],
+      "models": [
+        "lr",
+        "rf"
+      ],
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "timing_seeds": [
+        11,
+        22,
+        33
+      ],
+      "enable_hgb": false,
+      "python_version": "3.14.6",
+      "numpy_version": "2.4.6",
+      "pandas_version": "3.0.3",
+      "scikit_learn_version": "1.9.0",
+      "tldextract_version": "5.4.0"
+    }
+  ]
+}
