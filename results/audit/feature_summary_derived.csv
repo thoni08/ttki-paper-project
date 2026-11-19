@@ -1,0 +1,5 @@
+group,feature,dtype,min,max,nunique
+DERIVED,URLSimilarityIndex,float64,0.155574352,100.0,36360
+DERIVED,CharContinuationRate,float64,0.0,1.0,898
+DERIVED,TLDLegitimateProb,float64,0.0,0.5229071,465
+DERIVED,URLCharProb,float64,0.001082764,0.090823664,227421
