@@ -1,0 +1,8 @@
+pandas
+numpy
+scikit-learn>=1.3
+tldextract
+matplotlib
+joblib
+tqdm
+jupyter
