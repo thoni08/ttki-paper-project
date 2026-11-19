@@ -1,0 +1,18 @@
+{
+  "Domain": {
+    "group_column": "Domain",
+    "unique_groups": 220086,
+    "median_rows_per_group": 1.0,
+    "max_rows_per_group": 1197,
+    "singleton_groups_count": 214560,
+    "singleton_groups_share": 0.9748916332706306
+  },
+  "RegDomain": {
+    "group_column": "RegDomain",
+    "unique_groups": 175509,
+    "median_rows_per_group": 1.0,
+    "max_rows_per_group": 5754,
+    "singleton_groups_count": 169496,
+    "singleton_groups_share": 0.9657396486789851
+  }
+}
