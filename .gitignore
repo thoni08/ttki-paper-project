@@ -9,3 +9,6 @@ results/runs_fast/
 
 # Exclude large binary prediction arrays (keep metrics_long.csv, timing_long.csv, run_metadata.json)
 results/runs/*.npz
+
+# Exclude dataset CSV
+PhiUSIIL_Phishing_URL_Dataset.csv
