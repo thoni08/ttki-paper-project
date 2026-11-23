@@ -9,16 +9,13 @@ Implements:
 6. 10% stratified-by-group subsample generator for fast smoke tests.
 """
 
-from typing import Tuple, Dict, Any, Optional
-import pandas as pd
-import numpy as np
-from sklearn.model_selection import (
-    train_test_split,
-    StratifiedKFold,
-    StratifiedGroupKFold,
-)
-
 import config
+import pandas as pd
+from sklearn.model_selection import (
+    StratifiedGroupKFold,
+    StratifiedKFold,
+    train_test_split,
+)
 
 
 def get_random_split(
@@ -26,14 +23,16 @@ def get_random_split(
     y: pd.Series,
     seed: int,
     test_size: float = config.TEST_SIZE,
-) -> Tuple[pd.Index, pd.Index, float, float]:
+) -> tuple[pd.Index, pd.Index, float, float]:
     """Perform stratified random split returning (train_idx, test_idx, train_ratio, test_ratio)."""
-    train_idx, test_idx = train_test_split(
+    train_idx_raw, test_idx_raw = train_test_split(
         df.index,
         test_size=test_size,
         random_state=seed,
         stratify=y,
     )
+    train_idx = pd.Index(train_idx_raw)
+    test_idx = pd.Index(test_idx_raw)
     train_ratio = float(y.loc[train_idx].mean())
     test_ratio = float(y.loc[test_idx].mean())
     return train_idx, test_idx, train_ratio, test_ratio
@@ -45,7 +44,7 @@ def get_grouped_split(
     group_col: str,
     seed: int,
     n_splits: int = 4,
-) -> Tuple[pd.Index, pd.Index, float, float]:
+) -> tuple[pd.Index, pd.Index, float, float]:
     """Perform grouped split via StratifiedGroupKFold(n_splits=4), using first fold as test.
 
     Returns:
@@ -79,7 +78,7 @@ def compute_overlap_metrics(
     df: pd.DataFrame,
     train_idx: pd.Index,
     test_idx: pd.Index,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Record domain_overlap_share and regdomain_overlap_share for any split.
 
     Defined as the share of test rows whose group value also appears in train.
@@ -102,7 +101,7 @@ def get_inner_cv(
     is_grouped: bool,
     seed: int,
     n_splits: int = 5,
-):
+) -> StratifiedGroupKFold | StratifiedKFold:
     """Return inner CV splitter for hyperparameter tuning on train only."""
     if is_grouped:
         return StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
@@ -116,7 +115,7 @@ def get_fast_subsample(
     group_col: str = "RegDomain",
     seed: int = 42,
     n_splits: int = 10,
-) -> Tuple[pd.DataFrame, pd.Series]:
+) -> tuple[pd.DataFrame, pd.Series]:
     """Sample an exact ~10% slice stratified-by-group for fast smoke tests only."""
     sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
     _, sample_pos = next(sgkf.split(df, y, groups=df[group_col]))
