@@ -5,10 +5,10 @@ and Ablation subsets) and enforces strict safety assertions preventing banned me
 columns from leaking into feature matrices.
 """
 
-from typing import List, Literal, Union
-import pandas as pd
+from typing import Literal
 
 import config
+import pandas as pd
 
 FeatureSubset = Literal[
     "lex",
@@ -26,8 +26,24 @@ FeatureSubset = Literal[
     "only_HTTPS",
 ]
 
+_VALID_SUBSETS = [
+    "lex",
+    "derived",
+    "page",
+    "url",
+    "all",
+    "lex_noHTTPS",
+    "ladder_lex_derived",
+    "ladder_lex_page",
+    "all_noUSI",
+    "all_noTLDprob",
+    "only_USI",
+    "only_TLDprob",
+    "only_HTTPS",
+]
 
-def get_feature_names(subset: str = "all") -> List[str]:
+
+def get_feature_names(subset: str = "all") -> list[str]:
     """Return the list of feature column names for a given subset."""
     if subset == "lex":
         features = list(config.FEATURES_LEX)
@@ -57,10 +73,7 @@ def get_feature_names(subset: str = "all") -> List[str]:
         features = ["IsHTTPS"]
     else:
         raise ValueError(
-            f"Unknown feature subset: '{subset}'. Must be one of: "
-            "['lex', 'derived', 'page', 'url', 'all', 'lex_noHTTPS', "
-            "'ladder_lex_derived', 'ladder_lex_page', 'all_noUSI', "
-            "'all_noTLDprob', 'only_USI', 'only_TLDprob', 'only_HTTPS']"
+            f"Unknown feature subset: '{subset}'. Must be one of: {_VALID_SUBSETS}"
         )
 
     # Enforce strict prohibition on banned columns
@@ -76,4 +89,4 @@ def select_features(df: pd.DataFrame, subset: str = "all") -> pd.DataFrame:
     missing = [c for c in cols if c not in df.columns]
     if missing:
         raise KeyError(f"DataFrame is missing required feature columns for subset '{subset}': {missing}")
-    return df[cols].copy()
+    return pd.DataFrame(df[cols].copy())
