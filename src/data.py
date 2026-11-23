@@ -6,16 +6,15 @@ and maps the binary target such that phishing is the positive class (1).
 """
 
 from pathlib import Path
-from typing import Optional, Tuple
-import pandas as pd
-import tldextract
 
 import config
+import pandas as pd
+import tldextract
 
 
 def get_offline_extractor() -> tldextract.TLDExtract:
     """Initialize a tldextract instance using bundled offline suffix list (no network)."""
-    return tldextract.TLDExtract(suffix_list_urls=None)
+    return tldextract.TLDExtract(suffix_list_urls=())
 
 
 def extract_reg_domain(url: str, domain_fallback: str, extractor: tldextract.TLDExtract) -> str:
@@ -28,7 +27,7 @@ def extract_reg_domain(url: str, domain_fallback: str, extractor: tldextract.TLD
     return str(host).strip().lower()
 
 
-def load_data(csv_path: Optional[Path] = None) -> Tuple[pd.DataFrame, pd.Series]:
+def load_data(csv_path: str | Path | None = None) -> tuple[pd.DataFrame, pd.Series]:
     """Load PhiUSIIL dataset, perform strict validation, extract RegDomain, and return (df, y).
 
     Returns:
@@ -83,7 +82,6 @@ def load_data(csv_path: Optional[Path] = None) -> Tuple[pd.DataFrame, pd.Series]
 
     # 7. Define y such that phishing is the positive class (1):
     # In CSV: 1 = legitimate, 0 = phishing. So y = (label == 0).astype(int)
-    y = (df["label"] == 0).astype(int)
-    y.name = "is_phishing"
+    y = pd.Series((df["label"] == 0).astype(int), name="is_phishing")
 
     return df, y
