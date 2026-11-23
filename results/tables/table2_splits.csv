@@ -1,0 +1,3 @@
+split_protocol,core_scenarios,representative_experiment,n_seeds,train_size_mean,train_size_std,test_size_mean,test_size_std,train_phishing_share_mean,test_phishing_share_mean,domain_overlap_share_mean,domain_overlap_share_std,regdomain_overlap_share_mean,regdomain_overlap_share_std
+Random Stratified,"Scenario A (BASE_rand_all), Scenario B (B_rand_lex)",BASE_rand_all,5,176846.0,0.0,58949.0,0.0,0.4281069405019056,0.4280988651206975,0.08124989397614883,0.00035555284612954525,0.2730394069449863,0.0006668527709158542
+RegDomain-Grouped (eTLD+1),"Scenario C2 (C2_grp_lex_reg), Scenario A-grp (A_grp_all_reg)",C2_grp_lex_reg,5,176846.0,0.0,58949.0,0.0,0.42810467864695834,0.4281056506471696,0.0,0.0,0.0,0.0
