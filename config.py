@@ -7,23 +7,37 @@ and results directory paths. Follows strict reproducibility and environment rule
 import os
 import sys
 from pathlib import Path
-from typing import Dict
 
 # Repository root directory
 REPO_DIR = Path(__file__).resolve().parent
 
-# Candidate locations for dataset CSV (local, Colab, Kaggle)
-_DEFAULT_CSV = Path("./PhiUSIIL_Phishing_URL_Dataset.csv")
+# Dataset CSV path: environment variable override, else default
+# data/PhiUSIIL_Phishing_URL_Dataset.csv (with local/Colab/Kaggle fallbacks).
+_ENV_CSV = os.environ.get("PHIUSIIL_CSV_PATH") or os.environ.get("DATA_CSV_PATH")
+_DEFAULT_CSV = REPO_DIR / "data" / "PhiUSIIL_Phishing_URL_Dataset.csv"
+_CANDIDATE_CSVS = [
+    _DEFAULT_CSV,
+    REPO_DIR / "PhiUSIIL_Phishing_URL_Dataset.csv",
+    REPO_DIR.parent / "PhiUSIIL_Phishing_URL_Dataset.csv",
+    Path("/content/PhiUSIIL_Phishing_URL_Dataset.csv"),
+    Path("/kaggle/input/phiusiil-phishing-url-dataset/PhiUSIIL_Phishing_URL_Dataset.csv"),
+]
 
-DATA_CSV_PATH = _DEFAULT_CSV
+DATA_CSV_PATH = (
+    Path(_ENV_CSV)
+    if _ENV_CSV
+    else next((p for p in _CANDIDATE_CSVS if p.exists()), _DEFAULT_CSV)
+)
 
 # Reproducibility seeds, split parameters & dataset expectations
 SEEDS = [11, 22, 33, 44, 55]
+ABLATION_SEEDS = [11, 22, 33]
 TIMING_SEEDS = [11, 22, 33]
+TIMING_SAMPLE_SEED = SEEDS[0]
 TEST_SIZE = 0.25
 EXPECTED_FULL_ROWS = 235795
 
-# Prevalence-matching configuration for test set evaluation
+# Prevalence-matching configuration (retained for legacy metric helpers; not reported in 04_report.ipynb)
 PM_TARGET_PHISHING_SHARE = 0.30
 PM_REPEATS = 20
 
@@ -110,7 +124,8 @@ FEATURES_PAGE = [
     "NoOfExternalRef",
 ]
 
-# URL-only feature subset (LEX + DERIVED = 22)
+# dataset-provided URL-derived (LEX + DERIVED), not used in core experiments (22)
+FEATURES_URL_LABEL = "dataset-provided URL-derived (LEX + DERIVED), not used in core experiments"
 FEATURES_URL = FEATURES_LEX + FEATURES_DERIVED
 
 # All 50 numeric features
@@ -120,7 +135,9 @@ FEATURES_ALL = FEATURES_LEX + FEATURES_DERIVED + FEATURES_PAGE
 assert len(FEATURES_LEX) == 18, f"Expected 18 LEX features, got {len(FEATURES_LEX)}"
 assert len(FEATURES_DERIVED) == 4, f"Expected 4 DERIVED features, got {len(FEATURES_DERIVED)}"
 assert len(FEATURES_PAGE) == 28, f"Expected 28 PAGE features, got {len(FEATURES_PAGE)}"
-assert len(FEATURES_URL) == 22, f"Expected 22 URL-only features, got {len(FEATURES_URL)}"
+assert len(FEATURES_URL) == 22, (
+    f"Expected 22 {FEATURES_URL_LABEL} features, got {len(FEATURES_URL)}"
+)
 assert len(FEATURES_ALL) == 50, f"Expected 50 ALL features, got {len(FEATURES_ALL)}"
 assert not any(col in FEATURES_ALL for col in BANNED_COLUMNS), "Banned column found in feature list!"
 
@@ -157,7 +174,7 @@ def get_run_metadata_path(fast: bool = False) -> Path:
     return get_runs_dir(fast=fast) / RUN_METADATA_FILENAME
 
 
-def get_runtime_versions() -> Dict[str, str]:
+def get_runtime_versions() -> dict[str, str]:
     """Collect runtime Python and core dependency version strings."""
     import numpy as np
     import pandas as pd
