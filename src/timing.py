@@ -18,21 +18,18 @@ Methodology:
 
 import contextlib
 import io
-import os
 import platform
 import time
 import warnings
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-import config
 import joblib
 import numpy as np
 import pandas as pd
 from sklearn.pipeline import Pipeline
 
-from src.metrics import prepare_updated_csv_df, write_csv_temp
+import config
 
 
 class _PredictModel(Protocol):
@@ -68,9 +65,6 @@ def _set_single_thread_jobs(model: object) -> list[tuple[_HasNJobs, int | None]]
             originals.append((est, est.n_jobs))
             est.n_jobs = 1
             assert est.n_jobs == 1, f"Failed to enforce n_jobs=1 on {type(est).__name__}"
-    if isinstance(model, _HasNJobs) and not isinstance(named_steps, dict):
-        # Already handled above, kept explicit
-        assert model.n_jobs == 1
     return originals
 
 
@@ -85,15 +79,10 @@ def measure_inference_timing(
     n_single_repeats: int = 5,
     seed: int = config.TIMING_SAMPLE_SEED,
 ) -> dict[str, int | float | str]:
-    """Measure predict() latency on fixed-seed random samples of X_test; excludes feature extraction.
-
-    Feature extraction (URL parsing, tldextract lookup, HTTP/HTML fetch) is excluded
-    by design so timings isolate classifier inference cost.
-    """
+    """Measure predict() latency on fixed-seed random samples of X_test; excludes feature extraction."""
     orig_jobs = _set_single_thread_jobs(model)
 
     try:
-        # Convert X_test to a contiguous NumPy array and preallocate sampled 2D arrays before timing
         arr = np.ascontiguousarray(np.asarray(X_test, dtype=np.float64))
         assert arr.ndim == 2 and len(arr) > 0, f"Expected non-empty 2D X_test array, got shape {arr.shape}"
 
@@ -101,7 +90,6 @@ def measure_inference_timing(
         actual_batch_size = min(batch_size, n_available)
         actual_single_rows = min(n_single_rows, n_available)
 
-        # Fixed-seed random sample without replacement for both batch and single rows
         rng = np.random.default_rng(int(seed))
         batch_indices = rng.choice(n_available, size=actual_batch_size, replace=False)
         single_indices = rng.choice(n_available, size=actual_single_rows, replace=False)
@@ -134,7 +122,7 @@ def measure_inference_timing(
             for _ in range(n_single_warmup):
                 _ = model.predict(single_warmup_slice)
 
-            # 4. Single-row latency: repeat each preallocated sampled slice 5 times, take median
+            # 4. Single-row latency: repeat each sampled slice 5 times and take median
             single_times_ms: list[float] = []
             for row_2d in X_singles:
                 row_rep_ms: list[float] = []
@@ -159,8 +147,6 @@ def measure_inference_timing(
         _ = joblib.dump(model, buf)
         model_size_kb = float(len(buf.getvalue()) / 1024.0)
 
-        cpu_platform_str = get_cpu_platform_info()
-
         return {
             "batch_size": actual_batch_size,
             "batch_repeats": n_batch_repeats,
@@ -171,21 +157,9 @@ def measure_inference_timing(
             "single_latency_ms_median": single_median_ms,
             "single_latency_ms_iqr": single_iqr_ms,
             "model_size_kb": model_size_kb,
-            "cpu_platform": cpu_platform_str,
+            "cpu_platform": get_cpu_platform_info(),
         }
 
     finally:
         for est, orig in orig_jobs:
             est.n_jobs = orig
-
-
-def save_timing_row(csv_path: str | Path, record: Mapping[str, object]) -> None:
-    """Atomically append a single timing record to timing_long.csv with key uniqueness check."""
-    path = Path(csv_path)
-    df_t = prepare_updated_csv_df(path, record)
-    tmp_path = write_csv_temp(df_t, path)
-    try:
-        os.replace(tmp_path, path)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
