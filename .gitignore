@@ -1,11 +1,8 @@
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+.ruff_cache/
 .DS_Store
-
-# Exclude smoke test artifacts
-results/*_fast/
-results/runs_fast/
 
 # Exclude large binary prediction arrays (keep metrics_long.csv, timing_long.csv, run_metadata.json)
 results/runs/*.npz
