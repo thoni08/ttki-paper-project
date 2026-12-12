@@ -1,35 +1,22 @@
-"""Experiment execution runner for Phishing URL Detection research.
+"""Experiment runner for Phishing URL Detection on the PhiUSIIL dataset.
 
-Minimal paper design:
 Core experiments (models: lr, rf; default seeds: 11, 22, 33, 44, 55):
-- BASE_rand_all:  Scenario A — Random stratified split, no grouping, ALL features (50)
-- B_rand_lex:     Random stratified split, no grouping, LEX features (18)
-- C2_grp_lex_reg: Grouped split by RegDomain (eTLD+1), LEX features (18)
-- A_grp_all_reg:  Grouped split by RegDomain (eTLD+1), ALL features (50)
+- BASE_rand_all:  Scenario A — Random stratified split (75/25), ALL features (50)
+- B_rand_lex:     Scenario B — Random stratified split (75/25), LEX features (18)
+- C2_grp_lex_reg: Scenario C2 — RegDomain-grouped split (eTLD+1), LEX features (18)
+- A_grp_all_reg:  Scenario A-grp — RegDomain-grouped split (eTLD+1), ALL features (50)
 
-Minimal ablations (default seeds: 11, 22, 33):
+Ablation experiments (models: lr, rf; default seeds: 11, 22, 33):
 - ABL_lex_noHTTPS: LEX minus IsHTTPS (17), RegDomain-grouped
 - ABL_only_USI:    URLSimilarityIndex only (1), RegDomain-grouped
 
-Optional --extra experiments (default seeds: 11, 22, 33):
-- ABL_only_HTTPS:  IsHTTPS only (1), RegDomain-grouped
-- C_grp_lex_dom:   Grouped split by exact Domain, LEX features (18)
-
-Extended experiments (behind --extended, default off; default seeds: 11, 22, 33):
-- ABL_ladder_lex_derived: LEX + DERIVED (22), RegDomain-grouped
-- ABL_ladder_lex_page:    LEX + PAGE (46), RegDomain-grouped
-- ABL_all_noUSI:          ALL minus URLSimilarityIndex (49), RegDomain-grouped
-- ABL_all_noTLDprob:      ALL minus TLDLegitimateProb (49), RegDomain-grouped
-- ABL_only_TLDprob:       TLDLegitimateProb only (1), RegDomain-grouped
-
-Enforces:
-- Full mode outputs ONLY to results/runs/ and asserts train_size + test_size == 235,795.
-- --fast smoke tests write ONLY to results/runs_fast/.
-- Hyperparameter tuning via inner 5-fold CV on train only, optimizing phishing PR-AUC.
-- Inference timing on fixed-seed random test-set samples (NumPy arrays, feature
-  extraction excluded, RF n_jobs=1) recorded for seeds [11, 22, 33].
-- Atomic per-run CSV persistence with (experiment_id, model, seed) uniqueness assertions.
-- Provenance logging of runtime versions, git_hash, and tuning grids to run_metadata.json.
+Protocol invariants:
+- Outputs strictly to results/runs/ and asserts train_size + test_size == 235,795.
+- Hyperparameter tuning uses inner 5-fold CV on train only, optimizing phishing PR-AUC.
+- Inference timing runs on fixed-seed random test samples (pre-extracted NumPy arrays,
+  RF n_jobs=1, feature extraction excluded) for seeds [11, 22, 33].
+- Per-run atomic CSV persistence with (experiment_id, model, seed) uniqueness checks.
+- Provenance metadata (package versions, git_hash, param grids) logged to run_metadata.json.
 """
 
 import argparse
@@ -46,7 +33,6 @@ from typing import TypedDict
 import numpy as np
 import pandas as pd
 
-# Add repo directory to sys.path
 REPO_DIR = Path(__file__).resolve().parent
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
@@ -56,7 +42,6 @@ from src.data import load_data
 from src.features import get_feature_names
 from src.metrics import (
     assert_unique_run_keys,
-    compute_prevalence_matched_metrics,
     compute_test_metrics,
     persist_run_records_atomically,
     save_test_probabilities,
@@ -64,7 +49,6 @@ from src.metrics import (
 from src.models import get_param_grid, tune_and_fit
 from src.splits import (
     compute_overlap_metrics,
-    get_fast_subsample,
     get_grouped_split,
     get_inner_cv,
     get_random_split,
@@ -96,9 +80,8 @@ class _PreparedExperiment(TypedDict):
     y_test: pd.Series
 
 
-# Experiment definitions
 EXPERIMENT_SPECS: dict[str, ExperimentSpec] = {
-    # Core experiments (minimal paper design)
+    # Core 2x2 experiments
     "BASE_rand_all": {
         "split_type": "random",
         "group_col": None,
@@ -123,7 +106,7 @@ EXPERIMENT_SPECS: dict[str, ExperimentSpec] = {
         "feature_set": "all",
         "expected_n_features": 50,
     },
-    # Minimal ablation experiments (RegDomain-grouped)
+    # Ablation experiments (RegDomain-grouped)
     "ABL_lex_noHTTPS": {
         "split_type": "grouped",
         "group_col": "RegDomain",
@@ -134,50 +117,6 @@ EXPERIMENT_SPECS: dict[str, ExperimentSpec] = {
         "split_type": "grouped",
         "group_col": "RegDomain",
         "feature_set": "only_USI",
-        "expected_n_features": 1,
-    },
-    # Optional --extra experiments
-    "ABL_only_HTTPS": {
-        "split_type": "grouped",
-        "group_col": "RegDomain",
-        "feature_set": "only_HTTPS",
-        "expected_n_features": 1,
-    },
-    "C_grp_lex_dom": {
-        "split_type": "grouped",
-        "group_col": "Domain",
-        "feature_set": "lex",
-        "expected_n_features": 18,
-    },
-    # Extended experiments (gated behind --extended, default off)
-    "ABL_ladder_lex_derived": {
-        "split_type": "grouped",
-        "group_col": "RegDomain",
-        "feature_set": "ladder_lex_derived",
-        "expected_n_features": 22,
-    },
-    "ABL_ladder_lex_page": {
-        "split_type": "grouped",
-        "group_col": "RegDomain",
-        "feature_set": "ladder_lex_page",
-        "expected_n_features": 46,
-    },
-    "ABL_all_noUSI": {
-        "split_type": "grouped",
-        "group_col": "RegDomain",
-        "feature_set": "all_noUSI",
-        "expected_n_features": 49,
-    },
-    "ABL_all_noTLDprob": {
-        "split_type": "grouped",
-        "group_col": "RegDomain",
-        "feature_set": "all_noTLDprob",
-        "expected_n_features": 49,
-    },
-    "ABL_only_TLDprob": {
-        "split_type": "grouped",
-        "group_col": "RegDomain",
-        "feature_set": "only_TLDprob",
         "expected_n_features": 1,
     },
 }
@@ -192,17 +131,7 @@ ABLATION_EXPERIMENTS = [
     "ABL_lex_noHTTPS",
     "ABL_only_USI",
 ]
-EXTRA_EXPERIMENTS = [
-    "ABL_only_HTTPS",
-    "C_grp_lex_dom",
-]
-EXTENDED_EXPERIMENTS = [
-    "ABL_ladder_lex_derived",
-    "ABL_ladder_lex_page",
-    "ABL_all_noUSI",
-    "ABL_all_noTLDprob",
-    "ABL_only_TLDprob",
-]
+SUPPORTED_MODELS = ["lr", "rf"]
 
 
 def get_git_commit_hash() -> str:
@@ -228,11 +157,7 @@ def load_existing_run_keys(
     metrics_csv_path: Path,
     timing_csv_path: Path | None = None,
 ) -> set[tuple[str, str, int]]:
-    """Read completed (experiment_id, model, seed) keys using metrics_long.csv only.
-
-    Also enforces uniqueness of (experiment_id, model, seed) in metrics_long.csv
-    (and timing_long.csv if supplied and non-empty).
-    """
+    """Read completed (experiment_id, model, seed) keys from metrics_long.csv and verify uniqueness."""
     metrics_keys: set[tuple[str, str, int]] = set()
     if metrics_csv_path.exists() and metrics_csv_path.stat().st_size > 0:
         assert_unique_run_keys(metrics_csv_path)
@@ -250,19 +175,15 @@ def load_existing_run_keys(
 
 
 def write_run_metadata(
-    runs_dir: Path,
-    run_mode: str,
     versions: dict[str, str],
     git_hash: str,
     cpu_platform: str,
     exp_list: list[str],
     models: list[str],
     exp_seeds_map: dict[str, list[int]],
-    extra: bool,
-    extended: bool,
 ) -> Path:
-    """Atomically write provenance metadata and tuning grids to <runs_dir>/run_metadata.json."""
-    meta_path = runs_dir / config.RUN_METADATA_FILENAME
+    """Atomically write provenance metadata and tuning grids to results/runs/run_metadata.json."""
+    meta_path = config.RUN_METADATA_PATH
     now_iso = datetime.datetime.now(datetime.UTC).isoformat()
     param_grids = {m: get_param_grid(m) for m in models}
     all_seeds_union = sorted({s for seeds in exp_seeds_map.values() for s in seeds})
@@ -280,7 +201,7 @@ def write_run_metadata(
 
     current_invocation: dict[str, object] = {
         "timestamp_utc": now_iso,
-        "run_mode": run_mode,
+        "run_mode": "full",
         "git_hash": git_hash,
         "experiments": exp_list,
         "models": models,
@@ -290,9 +211,6 @@ def write_run_metadata(
         "inner_cv_folds": 5,
         "timing_seeds": list(config.TIMING_SEEDS),
         "timing_row_selection": "fixed_seed_random_sample_without_replacement",
-        "extra_enabled": bool(extra),
-        "extended_enabled": bool(extended),
-        "enable_hgb": bool(config.ENABLE_HGB),
         **versions,
     }
     invocations.append(current_invocation)
@@ -301,17 +219,14 @@ def write_run_metadata(
         **versions,
         "git_hash": git_hash,
         "timestamp_utc": now_iso,
-        "run_mode": run_mode,
+        "run_mode": "full",
         "expected_full_rows": int(config.EXPECTED_FULL_ROWS),
-        "enable_hgb": bool(config.ENABLE_HGB),
         "core_seeds": list(config.SEEDS),
         "ablation_seeds": list(config.ABLATION_SEEDS),
         "timing_seeds": list(config.TIMING_SEEDS),
         "timing_row_selection": "fixed_seed_random_sample_without_replacement",
         "inner_cv_folds": 5,
         "param_grids": param_grids,
-        "extra_enabled": bool(extra),
-        "extended_enabled": bool(extended),
         "platform": platform.platform(),
         "cpu_platform": cpu_platform,
         "experiments": exp_list,
@@ -341,15 +256,13 @@ def _split_and_slice_experiment(
     seed: int,
     df: pd.DataFrame,
     y: pd.Series,
-    run_mode: str,
 ) -> _PreparedExperiment:
-    """Validate feature set, perform split, verify full-row invariants, and prepare NumPy arrays."""
+    """Validate feature set, perform split, verify full-row invariant, and prepare NumPy arrays."""
     split_type = spec["split_type"]
     group_col = spec["group_col"]
     feature_set = spec["feature_set"]
     expected_n_features = spec["expected_n_features"]
 
-    # 1. Feature selection and strict safety checks
     feature_cols = get_feature_names(feature_set)
     assert len(feature_cols) == expected_n_features, (
         f"Feature count mismatch for {exp_id}: expected {expected_n_features}, got {len(feature_cols)}"
@@ -358,7 +271,6 @@ def _split_and_slice_experiment(
         f"Banned columns found in feature set for {exp_id}"
     )
 
-    # 2. Partition train and test
     if split_type == "random":
         train_idx, test_idx, train_share, test_share = get_random_split(
             df=df, y=y, seed=seed, test_size=config.TEST_SIZE
@@ -373,16 +285,13 @@ def _split_and_slice_experiment(
     else:
         raise ValueError(f"Unknown split type: {split_type}")
 
-    # Enforce strict full-dataset size invariant in full mode
-    if run_mode == "full":
-        assert len(train_idx) + len(test_idx) == config.EXPECTED_FULL_ROWS, (
-            f"Full mode assertion failed for {exp_id}/seed={seed}: "
-            + f"train_size + test_size = {len(train_idx) + len(test_idx)} != {config.EXPECTED_FULL_ROWS}"
-        )
+    assert len(train_idx) + len(test_idx) == config.EXPECTED_FULL_ROWS, (
+        f"Full-dataset row count invariant failed for {exp_id}/seed={seed}: "
+        + f"train_size + test_size = {len(train_idx) + len(test_idx)} != {config.EXPECTED_FULL_ROWS}"
+    )
 
     overlap_metrics = compute_overlap_metrics(df, train_idx, test_idx)
 
-    # Convert validated feature slices to contiguous float64 NumPy arrays
     X_train_np = np.ascontiguousarray(df.loc[train_idx, feature_cols].to_numpy(dtype=np.float64))
     y_train = pd.Series(y.loc[train_idx])
     X_test_np = np.ascontiguousarray(df.loc[test_idx, feature_cols].to_numpy(dtype=np.float64))
@@ -413,10 +322,8 @@ def run_single_experiment(
     seed: int,
     df: pd.DataFrame,
     y: pd.Series,
-    runs_dir: Path,
     git_hash: str,
     versions: dict[str, str],
-    run_mode: str,
     timing_seeds: set[int],
 ) -> tuple[dict[str, int | float | str], dict[str, int | float | str] | None]:
     """Execute tuning, refitting, single-test evaluation, timing, and atomic persistence."""
@@ -426,7 +333,6 @@ def run_single_experiment(
         seed=seed,
         df=df,
         y=y,
-        run_mode=run_mode,
     )
 
     inner_cv = get_inner_cv(
@@ -446,30 +352,20 @@ def run_single_experiment(
     )
     fit_duration_s = time.perf_counter() - t0_fit
 
-    # Evaluate on test set EXACTLY ONCE
+    # Evaluate on the held-out test set exactly once
     t0_eval = time.perf_counter()
     y_test_proba = best_estimator.predict_proba(prep["X_test_np"])[:, 1]
     eval_duration_s = time.perf_counter() - t0_eval
 
     test_metrics = compute_test_metrics(y_true=prep["y_test"], y_proba=y_test_proba, threshold=0.5)
-    pm_metrics = compute_prevalence_matched_metrics(
-        y_true=prep["y_test"],
-        y_proba=y_test_proba,
-        target_phishing_share=config.PM_TARGET_PHISHING_SHARE,
-        n_repeats=config.PM_REPEATS,
-        seed=seed,
-        threshold=0.5,
-    )
 
-    # Save test probabilities atomically for the first seed (seed 11)
-    first_seed = config.SEEDS[0]
-    if seed == first_seed:
-        probs_file = runs_dir / f"probs_{exp_id}_{model_name}.npz"
+    # Save test probabilities atomically for seed 11 (used for illustrative PR curves)
+    if seed == config.SEEDS[0]:
+        probs_file = config.RUNS_DIR / f"probs_{exp_id}_{model_name}.npz"
         y_test_pred = (y_test_proba >= 0.5).astype(int)
         save_test_probabilities(probs_file, y_test=prep["y_test"], y_proba=y_test_proba, y_pred=y_test_pred)
 
-    # Measure inference timing strictly for configured timing seeds (11, 22, 33)
-    # using fixed-seed random sampling of the test set (not the first rows)
+    # Measure inference timing for configured timing seeds (11, 22, 33)
     timing_metrics: dict[str, int | float | str] | None = None
     if seed in timing_seeds:
         timing_metrics = measure_inference_timing(
@@ -486,8 +382,6 @@ def run_single_experiment(
 
     now_iso = datetime.datetime.now(datetime.UTC).isoformat()
     n_features = len(prep["feature_cols"])
-    train_size = len(prep["train_idx"])
-    test_size = len(prep["test_idx"])
 
     metrics_record: dict[str, int | float | str] = {
         "experiment_id": exp_id,
@@ -497,12 +391,10 @@ def run_single_experiment(
         "group_col": str(prep["group_col"]),
         "feature_set": prep["feature_set"],
         "n_features": n_features,
-        "train_size": train_size,
-        "test_size": test_size,
+        "train_size": len(prep["train_idx"]),
+        "test_size": len(prep["test_idx"]),
         "train_phishing_share": prep["train_share"],
         "test_phishing_share": prep["test_share"],
-        "train_phishing_ratio": prep["train_share"],
-        "test_phishing_ratio": prep["test_share"],
         "domain_overlap_share": prep["overlap_metrics"]["domain_overlap_share"],
         "regdomain_overlap_share": prep["overlap_metrics"]["regdomain_overlap_share"],
         "best_cv_pr_auc": best_cv_pr_auc,
@@ -513,7 +405,6 @@ def run_single_experiment(
         "timestamp_utc": now_iso,
         **versions,
         **test_metrics,
-        **pm_metrics,
     }
 
     timing_record: dict[str, int | float | str] | None = None
@@ -538,127 +429,26 @@ def run_single_experiment(
             **versions,
         }
 
-    # Atomic commit (updates both metrics_long.csv and timing_long.csv together when timed, or neither)
     persist_run_records_atomically(
-        metrics_csv_path=runs_dir / "metrics_long.csv",
+        metrics_csv_path=config.RUNS_DIR / "metrics_long.csv",
         metrics_record=metrics_record,
-        timing_csv_path=(runs_dir / "timing_long.csv") if timing_record is not None else None,
+        timing_csv_path=(config.RUNS_DIR / "timing_long.csv") if timing_record is not None else None,
         timing_record=timing_record,
     )
 
     return metrics_record, timing_record
 
 
-def run_benchmark(
-    exp_id: str,
-    model_name: str,
-    seed: int,
-    versions: dict[str, str],
-    git_hash: str,
-) -> None:
-    """Run ONE (experiment, model, seed) on FULL data and print wall-clock tuning & fit times."""
-    print("=" * 70)
-    print(" FULL-DATA RUNTIME BENCHMARK (no files written to results/runs/)")
-    print("=" * 70)
-    print(f"Target run:   {exp_id} | Model: {model_name.upper()} | Seed: {seed}")
-    print(f"Param grid:   {json.dumps(get_param_grid(model_name))}")
-    print(f"Git hash:     {git_hash}")
-    print(f"Versions:     {json.dumps(versions)}")
-    print(f"CPU platform: {get_cpu_platform_info()}\n")
-
-    t0_load = time.perf_counter()
-    df, y = load_data()
-    load_seconds = time.perf_counter() - t0_load
-
-    t0_split = time.perf_counter()
-    prep = _split_and_slice_experiment(
-        exp_id=exp_id,
-        spec=EXPERIMENT_SPECS[exp_id],
-        seed=seed,
-        df=df,
-        y=y,
-        run_mode="full",
-    )
-    split_seconds = time.perf_counter() - t0_split
-
-    inner_cv = get_inner_cv(
-        is_grouped=(prep["split_type"] == "grouped"),
-        seed=seed,
-        n_splits=5,
-    )
-
-    best_estimator, best_params, best_cv_pr_auc, fit_timing = tune_and_fit(
-        model_name=model_name,
-        seed=seed,
-        X_train=prep["X_train_np"],
-        y_train=prep["y_train"],
-        inner_cv=inner_cv,
-        groups=prep["inner_groups"],
-        return_timing=True,
-    )
-
-    t0_eval = time.perf_counter()
-    y_test_proba = best_estimator.predict_proba(prep["X_test_np"])[:, 1]
-    raw_metrics = compute_test_metrics(y_true=prep["y_test"], y_proba=y_test_proba, threshold=0.5)
-    eval_seconds = time.perf_counter() - t0_eval
-
-    t0_timing = time.perf_counter()
-    timing_metrics = measure_inference_timing(
-        model=best_estimator,
-        X_test=prep["X_test_np"],
-        n_warmup=3,
-        n_batch_repeats=30,
-        batch_size=1000,
-        n_single_rows=200,
-        n_single_warmup=3,
-        n_single_repeats=5,
-        seed=seed,
-    )
-    bench_timing_seconds = time.perf_counter() - t0_timing
-
-    total_run_seconds = split_seconds + fit_timing["total_wall_seconds"] + eval_seconds + bench_timing_seconds
-
-    print("\n--- BENCHMARK RESULTS (FULL 235,795 ROWS) ---")
-    print(f"Dataset shape:              {df.shape[0]:,} rows (train={len(prep['train_idx']):,}, test={len(prep['test_idx']):,})")
-    print(f"Best CV PR-AUC (train):     {best_cv_pr_auc:.4f} | Best params: {best_params}")
-    print(f"Test F1 / PR-AUC:           {raw_metrics['f1']:.4f} / {raw_metrics['pr_auc']:.4f}")
-    print(f"Data load + RegDomain:      {load_seconds:.2f}s")
-    print(f"Split + slice:              {split_seconds:.2f}s")
-    print(f"CV tuning wall time:        {fit_timing['tuning_wall_seconds']:.2f}s")
-    print(f"Final refit wall time:      {fit_timing['refit_wall_seconds']:.2f}s")
-    print(f"Total tune + refit time:    {fit_timing['total_wall_seconds']:.2f}s")
-    print(f"Test eval time:             {eval_seconds:.2f}s")
-    print(
-        f"Inference timing bench:     {bench_timing_seconds:.2f}s "
-        + f"(Batch1k={timing_metrics['batch_latency_ms_median']:.2f}ms, "
-        + f"Single={timing_metrics['single_latency_ms_median']:.4f}ms)"
-    )
-    print(f"Total 1-run wall time:      {total_run_seconds:.2f}s ({total_run_seconds / 60.0:.2f} min)")
-    print("Benchmark mode: no files written to results/runs/.")
-
-
-def resolve_experiments(
-    exp_arg: str,
-    extra: bool = False,
-    extended: bool = False,
-) -> list[str]:
-    """Resolve --experiments respecting minimal defaults, --extra, and --extended gates."""
-    active_ablations = list(ABLATION_EXPERIMENTS) + (list(EXTRA_EXPERIMENTS) if extra else [])
-    active_extended = list(EXTENDED_EXPERIMENTS) if extended else []
-    active_all = list(CORE_EXPERIMENTS) + active_ablations + active_extended
-
+def resolve_experiments(exp_arg: str) -> list[str]:
+    """Resolve --experiments into an ordered list of validated experiment IDs."""
     normalized = exp_arg.strip()
     lower = normalized.lower()
     if lower == "all":
-        return active_all
+        return list(CORE_EXPERIMENTS) + list(ABLATION_EXPERIMENTS)
     if lower == "core":
         return list(CORE_EXPERIMENTS)
     if lower == "ablations":
-        return active_ablations
-    if lower == "extended":
-        if not extended:
-            raise ValueError("Extended experiments are disabled by default; pass --extended to enable them.")
-        return list(EXTENDED_EXPERIMENTS)
+        return list(ABLATION_EXPERIMENTS)
 
     resolved: list[str] = []
     for token in [t.strip() for t in normalized.split(",") if t.strip()]:
@@ -666,30 +456,11 @@ def resolve_experiments(
         if tl == "core":
             candidates = list(CORE_EXPERIMENTS)
         elif tl == "ablations":
-            candidates = active_ablations
-        elif tl == "extra":
-            if not extra:
-                raise ValueError("Extra experiments require --extra.")
-            candidates = list(EXTRA_EXPERIMENTS)
-        elif tl == "extended":
-            if not extended:
-                raise ValueError("Extended experiments require --extended.")
-            candidates = list(EXTENDED_EXPERIMENTS)
+            candidates = list(ABLATION_EXPERIMENTS)
         else:
             if token not in EXPERIMENT_SPECS:
                 raise ValueError(
-                    f"Unknown experiment ID: '{token}'. "
-                    + f"Valid minimal IDs: {CORE_EXPERIMENTS + ABLATION_EXPERIMENTS}; "
-                    + f"--extra IDs: {EXTRA_EXPERIMENTS}; --extended IDs: {EXTENDED_EXPERIMENTS}"
-                )
-            if token in EXTRA_EXPERIMENTS and not extra:
-                raise ValueError(
-                    f"Experiment '{token}' is gated behind --extra. Re-run with --extra to include it."
-                )
-            if token in EXTENDED_EXPERIMENTS and not extended:
-                raise ValueError(
-                    f"Experiment '{token}' is gated behind --extended (default off). "
-                    + "Re-run with --extended to include it."
+                    f"Unknown experiment ID: '{token}'. Valid IDs: {list(EXPERIMENT_SPECS)}"
                 )
             candidates = [token]
         for c in candidates:
@@ -702,36 +473,22 @@ def resolve_experiments(
 
 
 def resolve_models(models_arg: str) -> list[str]:
-    """Resolve --models CLI argument respecting config.ENABLE_HGB (default OFF)."""
+    """Resolve --models CLI argument into a validated subset of ['lr', 'rf']."""
     lower = models_arg.strip().lower()
     if lower == "all":
-        models = ["lr", "rf"]
-        if config.ENABLE_HGB:
-            models.append("hgb")
-        return models
+        return list(SUPPORTED_MODELS)
 
     models = [m.strip().lower() for m in lower.split(",") if m.strip()]
     for m in models:
-        if m not in {"lr", "rf", "hgb"}:
-            raise ValueError(f"Unknown model '{m}'. Supported: lr, rf, hgb (when enabled in config.py)")
-        if m == "hgb" and not config.ENABLE_HGB:
-            raise RuntimeError(
-                "HistGradientBoosting ('hgb') is disabled (config.ENABLE_HGB = False). "
-                + "Set ENABLE_HGB = True in config.py to enable it."
-            )
+        if m not in SUPPORTED_MODELS:
+            raise ValueError(f"Unknown model '{m}'. Supported: {SUPPORTED_MODELS}")
     if not models:
         raise ValueError("No valid models resolved from --models")
     return models
 
 
 def resolve_experiment_seeds(exp_list: list[str], seeds_arg: str) -> dict[str, list[int]]:
-    """Resolve per-experiment seeds.
-
-    'auto' (default): Core experiments use config.SEEDS ([11,22,33,44,55]);
-                      Ablations, --extra, and --extended use config.ABLATION_SEEDS ([11,22,33]).
-    'all':            All selected experiments use config.SEEDS.
-    Comma-separated:  Explicit validated subset of config.SEEDS applied to all selected experiments.
-    """
+    """Resolve per-experiment seeds ('auto', 'all', or comma-separated subset of config.SEEDS)."""
     normalized = seeds_arg.strip().lower()
     if normalized == "auto":
         core_set = set(CORE_EXPERIMENTS)
@@ -755,27 +512,17 @@ def resolve_experiment_seeds(exp_list: list[str], seeds_arg: str) -> dict[str, l
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run Phishing URL Detection Experiments (Minimal Paper Design)"
+        description="Run Phishing URL Detection Experiments on the PhiUSIIL Dataset"
     )
     _ = parser.add_argument(
         "--experiments",
         type=str,
         default="all",
         help=(
-            "Comma-separated experiment IDs, 'core', 'ablations', 'extended' (with --extended), or 'all'. "
-            + f"Minimal core: {', '.join(CORE_EXPERIMENTS)}; "
-            + f"Minimal ablations: {', '.join(ABLATION_EXPERIMENTS)}."
+            "Comma-separated experiment IDs, 'core', 'ablations', or 'all'. "
+            + f"Core: {', '.join(CORE_EXPERIMENTS)}; "
+            + f"Ablations: {', '.join(ABLATION_EXPERIMENTS)}."
         ),
-    )
-    _ = parser.add_argument(
-        "--extra",
-        action="store_true",
-        help=f"Include optional extra experiments: {', '.join(EXTRA_EXPERIMENTS)} (seeds {config.ABLATION_SEEDS})",
-    )
-    _ = parser.add_argument(
-        "--extended",
-        action="store_true",
-        help=f"Enable extended experiments (default off): {', '.join(EXTENDED_EXPERIMENTS)}",
     )
     _ = parser.add_argument(
         "--seeds",
@@ -783,24 +530,14 @@ def parse_args() -> argparse.Namespace:
         default="auto",
         help=(
             f"Comma-separated subset of {config.SEEDS}, 'all', or 'auto' (default: "
-            + f"core={config.SEEDS}, ablations/extra/extended={config.ABLATION_SEEDS})"
+            + f"core={config.SEEDS}, ablations={config.ABLATION_SEEDS})"
         ),
     )
     _ = parser.add_argument(
         "--models",
         type=str,
         default="all",
-        help="Comma-separated models ('lr', 'rf', or 'all'; 'hgb' excluded unless config.ENABLE_HGB=True)",
-    )
-    _ = parser.add_argument(
-        "--fast",
-        action="store_true",
-        help="Run on 10%% stratified-by-group subsample for smoke testing (writes ONLY to results/runs_fast/)",
-    )
-    _ = parser.add_argument(
-        "--benchmark",
-        action="store_true",
-        help="Run ONE (experiment, model, seed) on full data and print wall-clock fit and tuning times without writing runs/",
+        help="Comma-separated models ('lr', 'rf', or 'all')",
     )
     _ = parser.add_argument(
         "--force",
@@ -812,48 +549,17 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    if args.fast and args.benchmark:
-        raise ValueError("--benchmark must run on full data and cannot be combined with --fast")
 
     git_hash = get_git_commit_hash()
     versions = config.get_runtime_versions()
 
-    exp_list = resolve_experiments(args.experiments, extra=args.extra, extended=args.extended)
+    exp_list = resolve_experiments(args.experiments)
     exp_seeds_map = resolve_experiment_seeds(exp_list, args.seeds)
-
-    if args.benchmark:
-        if args.models.strip().lower() == "all":
-            bench_model = "rf"
-        else:
-            bench_model = resolve_models(args.models)[0]
-        bench_exp = exp_list[0]
-        bench_seed = exp_seeds_map[bench_exp][0]
-        run_benchmark(
-            exp_id=bench_exp,
-            model_name=bench_model,
-            seed=bench_seed,
-            versions=versions,
-            git_hash=git_hash,
-        )
-        return
-
     models = resolve_models(args.models)
-    run_mode = "fast" if args.fast else "full"
-    runs_dir = config.get_runs_dir(fast=args.fast)
-    runs_dir.mkdir(parents=True, exist_ok=True)
 
-    if args.fast:
-        print("=" * 70)
-        print(" [WARNING] FAST MODE ENABLED")
-        print(" Running on a 10% stratified-by-group smoke-test subsample.")
-        print(f" Results will be saved ONLY to: {runs_dir}")
-        print(" THESE RESULTS MUST NEVER BE USED IN THE RESEARCH PAPER.")
-        print("=" * 70)
-    else:
-        assert "runs_fast" not in runs_dir.parts, f"Full mode cannot write to {runs_dir}"
-
-    metrics_csv_path = runs_dir / "metrics_long.csv"
-    timing_csv_path = runs_dir / "timing_long.csv"
+    config.RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    metrics_csv_path = config.RUNS_DIR / "metrics_long.csv"
+    timing_csv_path = config.RUNS_DIR / "timing_long.csv"
 
     if args.force:
         target_keys = {
@@ -883,57 +589,44 @@ def main() -> None:
         for e in exp_list:
             if first_seed in exp_seeds_map[e]:
                 for m in models:
-                    npz_p = runs_dir / f"probs_{e}_{m}.npz"
+                    npz_p = config.RUNS_DIR / f"probs_{e}_{m}.npz"
                     if npz_p.exists():
                         npz_p.unlink()
-        existing_runs = load_existing_run_keys(metrics_csv_path, timing_csv_path)
-    else:
-        existing_runs = load_existing_run_keys(metrics_csv_path, timing_csv_path)
+
+    existing_runs = load_existing_run_keys(metrics_csv_path, timing_csv_path)
 
     cpu_platform = get_cpu_platform_info()
     meta_path = write_run_metadata(
-        runs_dir=runs_dir,
-        run_mode=run_mode,
         versions=versions,
         git_hash=git_hash,
         cpu_platform=cpu_platform,
         exp_list=exp_list,
         models=models,
         exp_seeds_map=exp_seeds_map,
-        extra=args.extra,
-        extended=args.extended,
     )
 
     timing_seeds_set = set(config.TIMING_SEEDS)
     param_grids = {m: get_param_grid(m) for m in models}
 
     print("\n--- EXPERIMENT RUN CONFIGURATION ---")
-    print(f"Run Mode:     {run_mode.upper()}")
     print(f"Git Hash:     {git_hash}")
     print(f"Versions:     {json.dumps(versions)}")
     print(f"Param Grids:  {json.dumps(param_grids)}")
-    print(f"Metadata:     {meta_path}")
+    print(f"Metadata:     {config.rel_path(meta_path)}")
     print(f"Experiments:  {exp_list}")
     print(f"Models:       {models}")
     print(f"Exp Seeds:    {exp_seeds_map}")
     print(f"Timing Seeds: {sorted(timing_seeds_set)} (fixed-seed random test sample)")
-    print(f"Extra Flag:   {args.extra} | Extended Flag: {args.extended}")
-    print(f"HGB Enabled:  {config.ENABLE_HGB}")
-    print(f"Output Dir:   {runs_dir}")
+    print(f"Output Dir:   {config.rel_path(config.RUNS_DIR)}")
     print(f"Existing completed runs: {len(existing_runs)}\n")
 
     print("Loading PhiUSIIL dataset...")
     df, y = load_data()
     print(f"Dataset loaded: {df.shape[0]:,} rows, positive class share: {y.mean():.4f}")
 
-    if args.fast:
-        print("Subsampling 10% stratified-by-group (RegDomain) for smoke testing...")
-        df, y = get_fast_subsample(df, y, group_col="RegDomain", seed=42, n_splits=10)
-        print(f"Fast subsample ready: {df.shape[0]:,} rows, positive class share: {y.mean():.4f}\n")
-    else:
-        assert df.shape[0] == config.EXPECTED_FULL_ROWS, (
-            f"Expected {config.EXPECTED_FULL_ROWS} rows in full mode, got {df.shape[0]}"
-        )
+    assert df.shape[0] == config.EXPECTED_FULL_ROWS, (
+        f"Expected {config.EXPECTED_FULL_ROWS} rows, got {df.shape[0]}"
+    )
 
     total_runs = sum(len(exp_seeds_map[e]) for e in exp_list) * len(models)
     current_run = 0
@@ -963,10 +656,8 @@ def main() -> None:
                     seed=seed,
                     df=df,
                     y=y,
-                    runs_dir=runs_dir,
                     git_hash=git_hash,
                     versions=versions,
-                    run_mode=run_mode,
                     timing_seeds=timing_seeds_set,
                 )
 
@@ -992,10 +683,10 @@ def main() -> None:
 
     print("\n" + "=" * 70)
     print("All requested experiments completed!")
-    print(f"Metadata saved to: {meta_path}")
-    print(f"Metrics saved to:  {metrics_csv_path}")
+    print(f"Metadata saved to: {config.rel_path(meta_path)}")
+    print(f"Metrics saved to:  {config.rel_path(metrics_csv_path)}")
     if timing_csv_path.exists():
-        print(f"Timing saved to:   {timing_csv_path}")
+        print(f"Timing saved to:   {config.rel_path(timing_csv_path)}")
     print("=" * 70)
 
 
