@@ -1,14 +1,12 @@
-"""Evaluation metrics computation, prevalence matching, and atomic persistence.
+"""Evaluation metrics computation and atomic persistence.
 
-Phishing (label 0 in raw CSV, mapped to y=1) is strictly the positive class.
-Computes:
-- Raw metrics: accuracy, precision, recall, F1, macro-F1, ROC-AUC, PR-AUC,
-  confusion matrix (TP, FP, TN, FN at threshold 0.5), missed_phishing_rate, false_alarm_rate
-- Prevalence-matched (pm_) metrics: subsamples test predictions to fixed 30% phishing share
-  over 20 seeded repeats and reports mean F1, precision, PR-AUC, ROC-AUC, recall.
+Phishing (label = 0 in the raw CSV, mapped to y = 1) is the positive class.
+Computes accuracy, precision, recall, F1, macro-F1, ROC-AUC, PR-AUC,
+confusion matrix counts (TP, FP, TN, FN at threshold 0.5),
+missed_phishing_rate, and false_alarm_rate.
 
-Persists metrics rows to metrics_long.csv, timing rows to timing_long.csv atomically,
-and test probability arrays to .npz files.
+Persists metric rows to metrics_long.csv, timing rows to timing_long.csv atomically,
+and seed-11 test probability arrays to .npz files.
 """
 
 import os
@@ -40,7 +38,7 @@ def assert_unique_run_keys(csv_path: str | Path, key_cols: Sequence[str] = RUN_K
     assert not missing, f"{path.name} missing key columns {missing}"
     dup_mask = df.duplicated(subset=list(key_cols), keep=False)
     assert not dup_mask.any(), (
-        f"Duplicate run keys found in {path}: "
+        f"Duplicate run keys found in {path.name}: "
         + f"{df.loc[dup_mask, list(key_cols)].drop_duplicates().to_dict('records')}"
     )
 
@@ -50,22 +48,15 @@ def compute_test_metrics(
     y_proba: np.ndarray,
     threshold: float = 0.5,
 ) -> dict[str, int | float]:
-    """Compute all evaluation metrics with Phishing as positive class (y=1)."""
+    """Compute evaluation metrics with phishing as the positive class (y = 1)."""
     y_true_arr = np.asarray(y_true).astype(int)
     y_proba_arr = np.asarray(y_proba).astype(float)
-
-    if y_proba_arr.ndim == 2:
-        y_proba_pos = y_proba_arr[:, 1]
-    else:
-        y_proba_pos = y_proba_arr
-
+    y_proba_pos = y_proba_arr[:, 1] if y_proba_arr.ndim == 2 else y_proba_arr
     y_pred = (y_proba_pos >= threshold).astype(int)
 
-    # Confusion matrix with explicit labels [0, 1]
     tn, fp, fn, tp = confusion_matrix(y_true_arr, y_pred, labels=[0, 1]).ravel()
     tp, fp, tn, fn = int(tp), int(fp), int(tn), int(fn)
 
-    # Error rates
     missed_phishing_rate = float(fn / (fn + tp)) if (fn + tp) > 0 else 0.0
     false_alarm_rate = float(fp / (fp + tn)) if (fp + tn) > 0 else 0.0
 
@@ -84,78 +75,6 @@ def compute_test_metrics(
         "missed_phishing_rate": missed_phishing_rate,
         "false_alarm_rate": false_alarm_rate,
         "threshold": float(threshold),
-    }
-
-
-def compute_prevalence_matched_metrics(
-    y_true: np.ndarray | pd.Series,
-    y_proba: np.ndarray,
-    target_phishing_share: float = 0.30,
-    n_repeats: int = 20,
-    seed: int = 11,
-    threshold: float = 0.5,
-) -> dict[str, int | float]:
-    """Subsample the over-represented class in test predictions to a 30% phishing share.
-
-    Evaluated on the single frozen test prediction array without replacement across
-    `n_repeats` seeded draws, returning the mean over repeats.
-    """
-    assert 0.0 < target_phishing_share < 1.0, f"Invalid target_phishing_share: {target_phishing_share}"
-    assert n_repeats >= 1, f"n_repeats must be >= 1, got {n_repeats}"
-
-    y_true_arr = np.asarray(y_true).astype(int)
-    y_proba_arr = np.asarray(y_proba).astype(float)
-    y_proba_pos = y_proba_arr[:, 1] if y_proba_arr.ndim == 2 else y_proba_arr
-    y_pred_all = (y_proba_pos >= threshold).astype(int)
-
-    pos_idx = np.flatnonzero(y_true_arr == 1)
-    neg_idx = np.flatnonzero(y_true_arr == 0)
-    n_pos = len(pos_idx)
-    n_neg = len(neg_idx)
-    assert n_pos > 0 and n_neg > 0, "Test set must contain both positive and negative samples"
-
-    raw_share = n_pos / (n_pos + n_neg)
-    if raw_share >= target_phishing_share:
-        n_neg_sample = n_neg
-        n_pos_sample = round(n_neg * target_phishing_share / (1.0 - target_phishing_share))
-        n_pos_sample = max(1, min(n_pos, n_pos_sample))
-    else:
-        n_pos_sample = n_pos
-        n_neg_sample = round(n_pos * (1.0 - target_phishing_share) / target_phishing_share)
-        n_neg_sample = max(1, min(n_neg, n_neg_sample))
-
-    rng = np.random.default_rng(seed)
-    pm_f1s: list[float] = []
-    pm_precs: list[float] = []
-    pm_recs: list[float] = []
-    pm_prs: list[float] = []
-    pm_rocs: list[float] = []
-    pm_shares: list[float] = []
-
-    for _ in range(n_repeats):
-        chosen_pos = rng.choice(pos_idx, size=n_pos_sample, replace=False) if n_pos_sample < n_pos else pos_idx
-        chosen_neg = rng.choice(neg_idx, size=n_neg_sample, replace=False) if n_neg_sample < n_neg else neg_idx
-        sub_idx = np.concatenate([chosen_pos, chosen_neg])
-
-        y_sub = y_true_arr[sub_idx]
-        p_sub = y_proba_pos[sub_idx]
-        pred_sub = y_pred_all[sub_idx]
-
-        pm_f1s.append(float(f1_score(y_sub, pred_sub, zero_division=0)))  # pyright: ignore[reportArgumentType]
-        pm_precs.append(float(precision_score(y_sub, pred_sub, zero_division=0)))  # pyright: ignore[reportArgumentType]
-        pm_recs.append(float(recall_score(y_sub, pred_sub, zero_division=0)))  # pyright: ignore[reportArgumentType]
-        pm_prs.append(float(average_precision_score(y_sub, p_sub)))
-        pm_rocs.append(float(roc_auc_score(y_sub, p_sub)))
-        pm_shares.append(float(y_sub.mean()))
-
-    return {
-        "pm_f1": float(np.mean(pm_f1s)),
-        "pm_precision": float(np.mean(pm_precs)),
-        "pm_pr_auc": float(np.mean(pm_prs)),
-        "pm_roc_auc": float(np.mean(pm_rocs)),
-        "pm_recall": float(np.mean(pm_recs)),
-        "pm_test_phishing_share": float(np.mean(pm_shares)),
-        "pm_test_size": n_pos_sample + n_neg_sample,
     }
 
 
@@ -195,11 +114,6 @@ def write_csv_temp(df: pd.DataFrame, target_path: Path) -> Path:
     return tmp_path
 
 
-# Backwards-compatible aliases
-_prepare_updated_csv_df = prepare_updated_csv_df
-_write_csv_temp = write_csv_temp
-
-
 def persist_run_records_atomically(
     metrics_csv_path: str | Path,
     metrics_record: Mapping[str, object],
@@ -233,7 +147,6 @@ def persist_run_records_atomically(
         if t_tmp is not None and t_path is not None:
             os.replace(t_tmp, t_path)
     except Exception:
-        # Roll back metrics_long.csv so a timed run never lands in one file without the other
         if m_backup is not None:
             _ = m_path.write_bytes(m_backup)
         elif m_path.exists():
@@ -243,11 +156,6 @@ def persist_run_records_atomically(
         for leftover in [m_tmp, t_tmp]:
             if leftover is not None and leftover.exists():
                 leftover.unlink()
-
-
-def save_metrics_row(csv_path: str | Path, row_dict: Mapping[str, object]) -> None:
-    """Atomically append a single experiment run metric record to metrics_long.csv."""
-    persist_run_records_atomically(metrics_csv_path=csv_path, metrics_record=row_dict)
 
 
 def save_test_probabilities(
